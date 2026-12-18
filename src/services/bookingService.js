@@ -18,9 +18,18 @@ const createBooking = async (userId, { date, people, tourId }) => {
 // GET /api/users/me/bookings: reservas del usuario (PostgreSQL) + datos de su tour (MongoDB)
 const listMyBookings = async (userId) => {
   const bookings = await bookingRepository.findByUser(userId);
-  // TODO P4.2 · Junte los tours SIN N+1: ids únicos y no nulos → UNA consulta (findByIds con "name code region")
-  //     → Map por _id en texto → cada reserva con su tour (o null si no tiene). Nada de findById dentro de map/for.
-  return bookings.map((booking) => ({ ...booking, tour: null }));
+  // PostgreSQL guarda el ObjectId como texto, que puede incluir mayúsculas.
+  const ids = new Set();
+  for (const { tourId } of bookings) {
+    if (tourRepository.isValidId(tourId)) ids.add(tourId.toLowerCase());
+  }
+
+  const tours = ids.size ? await tourRepository.findByIds([...ids], "name code region") : [];
+  const toursById = new Map(tours.map((tour) => [tour._id.toString(), tour]));
+  return bookings.map((booking) => ({
+    ...booking,
+    tour: toursById.get(booking.tourId?.toLowerCase()) ?? null,
+  }));
 };
 
 module.exports = { createBooking, listMyBookings };
